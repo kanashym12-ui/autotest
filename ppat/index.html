@@ -43,6 +43,9 @@ button:disabled{cursor:default;opacity:1}
 :focus-visible{outline:3px solid #4086ef;outline-offset:3px}
 @media(max-width:520px){header{padding:12px 0}main{padding:17px 0}progress{margin-bottom:14px}.answer{padding:11px;gap:10px}h1{margin-bottom:16px}#message{margin:9px 0 5px}#answers{gap:8px}}
 
+#retry{width:100%;padding:15px;background:#11634f;color:white;font-weight:650;border:0;border-radius:12px;margin-bottom:10px}
+#retry:not([hidden]) + #submit{background:#edf2f5;color:#142f40}
+#original{display:block;margin:16px auto;padding:10px;background:white;border:1px solid #cedce1;border-radius:10px}
 #history{display:flex;justify-content:space-between;gap:8px;margin-top:12px}
 #history button{padding:10px 12px;border:1px solid #cedce1;border-radius:10px;background:white;font-size:14px;font-weight:600}
 #history button:disabled{opacity:.45}
@@ -67,6 +70,7 @@ button:disabled{cursor:default;opacity:1}
 <h1 id="question" aria-live="polite"></h1>
 <div id="answers" role="group" aria-labelledby="question"></div>
 <div id="message" role="status"></div>
+<button id="retry" hidden></button>
 <button id="submit">Проверить ответ</button>
 <div id="history">
 <button id="back">← Назад</button>
@@ -74,6 +78,7 @@ button:disabled{cursor:default;opacity:1}
 <button id="forward">Вперёд →</button>
 </div>
 </article>
+<button id="original" hidden>К результатам теста</button>
 <button id="reset"></button>
 </main>
 <script>
@@ -88,12 +93,15 @@ const sessions = saved?.sessions || {};
 mode.value = saved?.mode || 'all';
 let state, cursor, timer;
 
-function fresh(){
-  const order = bank.map((q,id)=>id);
+function shuffle(order){
   for(let i=order.length-1;i>0;i--){
     const j = Math.floor(Math.random()*(i+1));
     [order[i],order[j]] = [order[j],order[i]];
   }
+}
+function fresh(){
+  const order = bank.map((q,id)=>id);
+  shuffle(order);
   const items = order.slice(0,mode.value==='all'?bank.length:75).map(id=>({
     id, group:Math.floor(Math.random()*bank[id].groups.length),
     missed:[], picked:null, solved:false
@@ -101,11 +109,12 @@ function fresh(){
   return {items, index:0};
 }
 function save(){
-  sessions[mode.value]=state;
   try {localStorage.setItem(key,JSON.stringify({mode:mode.value,sessions}));} catch {}
 }
 function start(reset=false){
-  state=reset?fresh():sessions[mode.value]||fresh();
+  if(reset || !sessions[mode.value]) sessions[mode.value]=fresh();
+  const session=sessions[mode.value];
+  state=session.review || session;
   save();
   render(state.index);
 }
@@ -118,6 +127,10 @@ function render(position){
   cursor=position;
   const total=state.items.length;
   const item=state.items[cursor];
+  const reviewing=state!==sessions[mode.value];
+  get('original').hidden=!reviewing;
+  get('retry').hidden=true;
+
   const first=state.items.filter(it=>it.solved && !it.missed.length).length;
   get('counter').textContent=item?'Вопрос '+(cursor+1)+' из '+total:'Все вопросы пройдены';
   get('score').textContent='С первой попытки: '+first;
@@ -137,14 +150,22 @@ function render(position){
   submit.textContent=item?'Проверить ответ':mode.value==='all'?'Пройти ещё раз':'Создать новый тест из 75 вопросов';
   window.scrollTo(0,0);
   if(!item){
-    get('source').textContent='Тренировка завершена';
+    get('source').textContent=reviewing?'Повторение завершено':'Тренировка завершена';
     get('question').textContent='С первой попытки — '+first+' из '+total;
     get('message').textContent='Вопросов с ошибками — '+(total-first);
+    if(first<total){
+      get('retry').hidden=false;
+      get('retry').textContent='Повторить ошибки ('+(total-first)+')';
+      if(!reviewing && state.review) get('retry').textContent='Вернуться к повторению';
+
+    }else if(reviewing){
+      get('message').textContent='Все ошибки исправлены!';
+    }
     return;
   }
   const q=bank[item.id];
   const group=q.groups[item.group];
-  get('source').textContent='ППАТ · № '+(item.id+1)+' в базе'+(item.solved?' · Просмотр':'');
+  get('source').textContent=(reviewing?'Работа над ошибками':'ППАТ')+' · № '+(item.id+1)+' в базе'+(item.solved?' · Просмотр':'');
   get('question').textContent=q.question;
   group.answers.forEach((text,i)=>{
     const button=document.createElement('button');
@@ -184,6 +205,19 @@ submit.onclick=()=>{
   save();
   render(cursor);
   timer=setTimeout(()=>render(state.index),1050);
+};
+get('retry').onclick=()=>{
+  if(state.review){start();return;}
+  const items=state.items.filter(item=>item.missed.length).map(({id,group})=>({
+    id,group,missed:[],picked:null,solved:false
+  }));
+  shuffle(items);
+  sessions[mode.value].review={items,index:0};
+  start();
+};
+get('original').onclick=()=>{
+  state=sessions[mode.value];
+  render(state.index);
 };
 get('back').onclick=()=>render(cursor-1);
 get('forward').onclick=()=>render(cursor+1);
