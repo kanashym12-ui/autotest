@@ -248,15 +248,6 @@ start();
   padding:15px;
   box-shadow:0 10px 24px #102e401a;
 }
-@media(min-width:1040px){
-  #match{position:fixed;top:106px;left:min(calc(50% + 374px),calc(100% - 324px));max-height:calc(100dvh - 118px);overflow:auto}
-}
-@media(min-width:1040px) and (max-width:1379px){
-  main,nav{margin-left:calc((100% - 1018px)/2)}
-}
-@media(min-width:1040px) and (max-height:550px){
-  #match{top:12px;max-height:calc(100dvh - 24px)}
-}
 #match summary{display:flex;align-items:center;gap:10px;font-weight:650;font-size:18px;cursor:pointer;list-style:none}
 #match summary::-webkit-details-marker{display:none}
 #match summary::after{content:'';width:8px;height:8px;border-right:2px solid #adc7d3;border-bottom:2px solid #adc7d3;transform:rotate(45deg);margin:0 5px 4px 3px}
@@ -278,6 +269,233 @@ start();
 #gameStatus{color:#d1e4eb;font-size:13px;line-height:1.35}
 #newGame{background:#24495d;border:1px solid #416277;border-radius:9px;color:white;font-size:21px;line-height:32px;min-width:36px}
 </style>
+<style>
+#chalkboard {
+  width:min(360px,92%);
+  margin:0 auto 18px;
+  padding:15px;
+  border-radius:20px;
+  background:#122f40;
+  color:#fff;
+  box-shadow:0 10px 24px #102e401a;
+}
+#chalkboard summary {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  cursor:pointer;
+  font-size:18px;
+  font-weight:650;
+  list-style:none;
+}
+#chalkboard summary::-webkit-details-marker{display:none}
+#chalkboard summary::after {
+  content:'';
+  width:8px;
+  height:8px;
+  border-right:2px solid #adc7d3;
+  border-bottom:2px solid #adc7d3;
+  transform:rotate(45deg);
+  margin:0 6px 4px;
+}
+#chalkboard[open] summary::after{transform:rotate(225deg);margin-top:7px}
+#chalkTools{display:flex;align-items:center;gap:4px;margin:12px 0}
+#chalkTools button {
+  display:grid;
+  place-items:center;
+  min-width:0;
+  flex:1;
+  max-width:42px;
+  height:34px;
+  border-radius:9px;
+  background:#24495d;
+  border:1px solid transparent;
+  padding:0;
+  color:#e4f1f5;
+}
+#chalkTools button[aria-pressed=true]{border-color:#80f4cb;background:#366176}
+#chalkTools button:disabled{opacity:.42}
+#chalkTools button:enabled:hover{background:#386577}
+#chalkTools [data-color]::before {
+  content:'';
+  background:var(--ink);
+  height:17px;
+  width:17px;
+  border-radius:50%;
+  box-shadow:0 1px 3px #0004;
+}
+#eraser{margin-left:auto}
+#eraser::before {
+  content:'';
+  width:10px;
+  height:16px;
+  border:1.6px solid currentColor;
+  background:linear-gradient(transparent 55%,currentColor 55%);
+  transform:rotate(43deg);
+  border-radius:3px;
+}
+#undoStroke{font-size:23px}
+#clearDrawing{font-size:12px;max-width:65px!important;flex:1.85!important}
+#slate{
+  border-radius:12px;
+  overflow:hidden;
+  background:radial-gradient(ellipse at 42% 28%,#27594f,#143b36);
+  box-shadow:inset 0 0 16px #041e1e6b;
+  border:1px solid #507369;
+}
+#sketch{display:block;width:100%;height:auto;touch-action:none;cursor:crosshair;background:radial-gradient(#d5ffea32 .8px,transparent 1px) 0 0/18px 18px}
+#chalkNotes{display:block;width:100%;height:84px;resize:vertical;min-height:60px;color:#fafff7;caret-color:#fff;background:#071e2026;border:0;border-top:1px dashed #ffffff47;padding:10px 12px;font:16px/1.35 "Segoe UI",sans-serif}
+#chalkNotes:focus{outline:2px solid #80f4cb;outline-offset:-2px}
+#chalkNotes::placeholder{color:#c1d9cf}
+#chalkWarning{font-size:13px;color:#ffe5a0}
+@media(min-width:1040px){
+  body{--rail:clamp(245px,22vw,304px);--center:min(690px,calc(100% - 2 * var(--rail) - 80px))}
+  main,nav{width:var(--center);margin-inline:auto}
+  #match,#chalkboard{
+    position:fixed;top:106px;width:var(--rail);max-height:calc(100dvh - 118px);overflow:auto;
+    scrollbar-width:thin;margin:0;
+  }
+  #chalkboard{right:calc(50% + var(--center)/2 + 20px)}
+  #match{left:calc(50% + var(--center)/2 + 20px)}
+}
+@media(min-width:1040px) and (max-height:650px){
+  #chalkboard,#match{top:12px;max-height:calc(100dvh - 24px)}
+}
+</style>
+<details id="chalkboard">
+  <summary>Меловая доска</summary>
+  <div id="chalkTools" role="group" aria-label="Инструменты доски">
+    <button data-color="#fffef2" aria-label="Белый мел" title="Белый мел"></button>
+    <button data-color="#ffe076" aria-label="Жёлтый мел" title="Жёлтый мел"></button>
+    <button data-color="#ff9b9f" aria-label="Розовый мел" title="Розовый мел"></button>
+    <button data-color="#85dfff" aria-label="Голубой мел" title="Голубой мел"></button>
+    <button id="eraser" aria-label="Ластик" title="Ластик"></button>
+    <button id="undoStroke" aria-label="Отменить последний штрих" title="Отменить последний штрих">↶</button>
+    <button id="clearDrawing" title="Стереть рисунок">Стереть</button>
+  </div>
+  <div id="slate">
+    <canvas id="sketch" width="600" height="660" aria-label="Поле для рисования мелом"></canvas>
+    <textarea id="chalkNotes" aria-label="Текстовые заметки" placeholder="Написать заметку…"></textarea>
+  </div>
+  <div id="chalkWarning" role="status"></div>
+</details>
+<script>
+(()=>{
+  const panel=document.getElementById('chalkboard');
+  const canvas=document.getElementById('sketch');
+  const ctx=canvas.getContext('2d');
+  const notes=document.getElementById('chalkNotes');
+  const undo=document.getElementById('undoStroke');
+  const clear=document.getElementById('clearDrawing');
+  const eraser=document.getElementById('eraser');
+  const colors=[...panel.querySelectorAll('[data-color]')];
+  const storage='ppat-board-v1';
+  const warning=document.getElementById('chalkWarning');
+  let strokes=[];
+  let ink;
+  let active=null;
+  let cleared=null;
+  try {
+    const saved=JSON.parse(localStorage.getItem(storage));
+    if(saved){
+      strokes=saved.strokes;
+      notes.value=saved.notes;
+    }
+  } catch {
+    warning.textContent='Не удалось загрузить записи.';
+  }
+  function save(){
+    try {
+      localStorage.setItem(storage,JSON.stringify({strokes,notes:notes.value}));
+      warning.textContent='';
+    } catch {
+      warning.textContent='Записи не сохранены. Проверьте свободное место в браузере.';
+    }
+  }
+  function selectTool(button){
+    ink=button.dataset.color || null;
+    canvas.style.cursor=ink?'crosshair':'cell';
+    for(const tool of [...colors,eraser]) tool.setAttribute('aria-pressed',String(tool===button));
+  }
+  for(const button of colors){
+    button.style.setProperty('--ink',button.dataset.color);
+    button.onclick=()=>selectTool(button);
+  }
+  eraser.onclick=()=>selectTool(eraser);
+  selectTool(colors[0]);
+  function updateTools(){
+    undo.disabled=!!active || (!strokes.length && !cleared);
+    clear.disabled=!!active || !strokes.length;
+    undo.title=cleared && !strokes.length?'Вернуть рисунок':'Отменить последний штрих';
+    undo.setAttribute('aria-label',undo.title);
+  }
+  function segment(color,x,y,toX,toY){
+    ctx.globalCompositeOperation=color?'source-over':'destination-out';
+    ctx.strokeStyle=color || '#000';
+    ctx.lineWidth=color?5:38;
+    ctx.lineCap='round';
+    ctx.beginPath();
+    ctx.moveTo(x,y);
+    ctx.lineTo(toX,toY);
+    ctx.stroke();
+  }
+  function redraw(){
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    for(const {color,points} of strokes){
+      for(let i=0;i<points.length;i+=2){
+        const prev=Math.max(0,i-2);
+        segment(color,points[prev],points[prev+1],points[i],points[i+1]);
+      }
+    }
+    updateTools();
+  }
+  function trace(event){
+    if(active?.id!==event.pointerId) return;
+    const rect=canvas.getBoundingClientRect();
+    const x=Math.round((event.clientX-rect.left)*canvas.width/rect.width);
+    const y=Math.round((event.clientY-rect.top)*canvas.height/rect.height);
+    const {points,color}=active.stroke;
+    if(points.at(-2)===x && points.at(-1)===y) return;
+    segment(color,points.at(-2)??x,points.at(-1)??y,x,y);
+    points.push(x,y);
+  }
+  canvas.onpointerdown=event=>{
+    if(active || !event.isPrimary || event.button!==0) return;
+    canvas.setPointerCapture(event.pointerId);
+    active={id:event.pointerId,stroke:{color:ink,points:[]}};
+    updateTools();
+    trace(event);
+  };
+  canvas.onpointermove=trace;
+  function finish(event){
+    if(active?.id!==event.pointerId) return;
+    if(event.type==='pointerup') trace(event);
+    strokes.push(active.stroke);
+    active=null;
+    updateTools();
+    save();
+  }
+  canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=finish;
+  undo.onclick=()=>{
+    if(strokes.length) strokes.pop();
+    else if(cleared){
+      strokes=cleared;
+      cleared=null;
+    }
+    redraw();
+    save();
+  };
+  clear.onclick=()=>{
+    cleared=strokes;
+    strokes=[];
+    redraw();
+    save();
+  };
+  notes.oninput=save;
+  panel.open=matchMedia('(min-width:1040px)').matches;
+  redraw();
+})();
+</script>
 <details id="match">
   <summary>Три в ряд <span id="points">0 очков</span></summary>
   <div id="tiles" role="group" aria-label="Игровое поле 6 на 6"></div>
