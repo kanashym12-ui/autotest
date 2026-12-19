@@ -237,4 +237,229 @@ get('reset').onclick=()=>{
 };
 start();
 </script>
+<style>
+#match {
+  width:min(304px,92%);
+  margin:0 auto 28px;
+  background:#122f40;
+  color:#fff;
+  border:1px solid #28485a;
+  border-radius:20px;
+  padding:15px;
+  box-shadow:0 10px 24px #102e401a;
+}
+@media(min-width:1040px){
+  #match{position:fixed;top:106px;left:min(calc(50% + 374px),calc(100% - 324px));max-height:calc(100dvh - 118px);overflow:auto}
+}
+@media(min-width:1040px) and (max-width:1379px){
+  main,nav{margin-left:calc((100% - 1018px)/2)}
+}
+@media(min-width:1040px) and (max-height:550px){
+  #match{top:12px;max-height:calc(100dvh - 24px)}
+}
+#match summary{display:flex;align-items:center;gap:10px;font-weight:650;font-size:18px;cursor:pointer;list-style:none}
+#match summary::-webkit-details-marker{display:none}
+#match summary::after{content:'';width:8px;height:8px;border-right:2px solid #adc7d3;border-bottom:2px solid #adc7d3;transform:rotate(45deg);margin:0 5px 4px 3px}
+#match[open] summary::after{transform:rotate(225deg);margin-top:7px}
+#points{margin-left:auto;font-size:14px;font-weight:650;color:#79f1c5;font-variant-numeric:tabular-nums}
+#tiles{display:grid;grid-template-columns:repeat(6,1fr);gap:3px;padding:5px;border-radius:13px;background:#081e2d;margin:13px 0 10px;touch-action:none;user-select:none}
+#tiles button{position:relative;display:grid;place-items:center;aspect-ratio:1;border:0;border-radius:7px;padding:0;background:#1e4054;transition:background .12s}
+#tiles button:hover{background:#315c6d}
+#tiles button[aria-pressed=true]{background:#436675;box-shadow:inset 0 0 0 2px #fff}
+#tiles i{width:73%;aspect-ratio:1;pointer-events:none;position:relative;box-shadow:inset 0 -4px 0 #0002,inset 0 2px 0 #fff6;transition:transform .16s,opacity .16s}
+#tiles i::before{content:'';position:absolute;inset:12% 21% 50% 21%;background:linear-gradient(#fffa,#fff0);border-radius:100%}
+#tiles .mint{background:linear-gradient(135deg,#82ffce,#03b085);border-radius:50%}
+#tiles .blue{background:linear-gradient(135deg,#87dbff,#3079f1);border-radius:23%}
+#tiles .gold{background:linear-gradient(135deg,#ffe787,#ff990c);transform:rotate(45deg);width:59%;border-radius:16%}
+#tiles .rose{background:linear-gradient(#ff95aa,#f13461);clip-path:polygon(50% 0,97% 29%,81% 94%,19% 94%,3% 29%)}
+#tiles .lilac{background:linear-gradient(#e4adff,#a474ff);clip-path:polygon(50% 0,64% 30%,100% 36%,74% 61%,81% 99%,50% 80%,19% 99%,26% 61%,0 36%,36% 30%);width:81%}
+#tiles .popping i{transform:scale(.1);opacity:0}
+#matchFoot{display:flex;gap:8px;align-items:center;justify-content:space-between}
+#gameStatus{color:#d1e4eb;font-size:13px;line-height:1.35}
+#newGame{background:#24495d;border:1px solid #416277;border-radius:9px;color:white;font-size:21px;line-height:32px;min-width:36px}
+</style>
+<details id="match">
+  <summary>Три в ряд <span id="points">0 очков</span></summary>
+  <div id="tiles" role="group" aria-label="Игровое поле 6 на 6"></div>
+  <div id="matchFoot">
+    <span id="gameStatus" role="status"></span>
+    <button id="newGame" title="Новая игра" aria-label="Новая игра">↻</button>
+  </div>
+</details>
+<script>
+(()=>{
+  const panel=document.getElementById('match');
+  const grid=document.getElementById('tiles');
+  const status=document.getElementById('gameStatus');
+  const reset=document.getElementById('newGame');
+  const key='ppat-match-1';
+  const colors=['mint','blue','gold','rose','lilac'];
+  const names=['Зелёный круг','Синий квадрат','Жёлтый ромб','Красный пятиугольник','Сиреневая звезда'];
+  const hint='Поменяйте местами две соседние фишки';
+  const size=6;
+  const count=size*size;
+  const randomTile=()=>Math.floor(Math.random()*colors.length);
+  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  let board=[],score=0,selected=null,busy=false,drag=null;
+  const cells=Array.from({length:count},(_,index)=>{
+    const cell=document.createElement('button');
+    cell.append(document.createElement('i'));
+    cell.onclick=event=>{if(event.detail===0) choose(index)};
+    grid.append(cell);
+    return cell;
+  });
+  function swap(a,b){
+    [board[a],board[b]]=[board[b],board[a]];
+  }
+  function matches(){
+    const hits=new Set();
+    for(let i=0;i<count;i++){
+      for(const step of [1,size]){
+        if(step===1 && i%size>size-3) continue;
+        if(i+2*step>=count) continue;
+        if(board[i]===board[i+step] && board[i]===board[i+2*step]){
+          hits.add(i);
+          hits.add(i+step);
+          hits.add(i+2*step);
+        }
+      }
+    }
+    return hits;
+  }
+  function playable(){
+    for(let i=0;i<count;i++){
+      for(const j of [i+1,i+size]){
+        if(j>=count || (j===i+1 && j%size===0)) continue;
+        swap(i,j);
+        const possible=matches().size>0;
+        swap(i,j);
+        if(possible) return true;
+      }
+    }
+    return false;
+  }
+  function deal(){
+    do {
+      board=[];
+      for(let i=0;i<count;i++){
+        let tile;
+        do {
+          tile=randomTile();
+        } while((i%size>=2 && board[i-1]===tile && board[i-2]===tile) ||
+                (board[i-size]===tile && board[i-2*size]===tile));
+        board.push(tile);
+      }
+    } while(!playable());
+  }
+  function saveGame(){
+    try{localStorage.setItem(key,JSON.stringify({board,score}));}catch{}
+  }
+  function draw(){
+    document.getElementById('points').textContent='Счёт: '+score;
+    cells.forEach((cell,i)=>{
+      cell.firstChild.className=colors[board[i]];
+      cell.classList.remove('popping');
+      cell.setAttribute('aria-pressed',String(selected===i));
+      cell.setAttribute('aria-label',names[board[i]]+', ряд '+(Math.floor(i/size)+1)+', столбец '+(i%size+1));
+    });
+  }
+  function refill(hits){
+    for(let col=0;col<size;col++){
+      let empty=count-size+col;
+      for(let i=empty;i>=0;i-=size){
+        if(!hits.has(i)){
+          board[empty]=board[i];
+          empty-=size;
+        }
+      }
+      for(;empty>=0;empty-=size) board[empty]=randomTile();
+    }
+  }
+  async function move(a,b){
+    busy=true;
+    reset.disabled=true;
+    selected=null;
+    swap(a,b);
+    draw();
+    let hits=matches();
+    if(!hits.size){
+      status.textContent='Нет ряда. Попробуйте ещё раз';
+      await pause(230);
+      swap(a,b);
+      draw();
+    }else{
+      let gained=0;
+      while(hits.size){
+        await pause(140);
+        hits.forEach(i=>cells[i].classList.add('popping'));
+        await pause(175);
+        gained+=hits.size*10;
+        score+=hits.size*10;
+        status.textContent='+'+gained+' за ход';
+        refill(hits);
+        draw();
+        hits=matches();
+      }
+      if(!playable()){
+        deal();
+        draw();
+        status.textContent='Ходов нет. Поле обновлено';
+      }
+      saveGame();
+    }
+    reset.disabled=false;
+    busy=false;
+  }
+  function choose(i){
+    if(busy) return;
+    if(selected!==null){
+      const dx=Math.abs(i%size-selected%size);
+      const dy=Math.abs(Math.floor(i/size)-Math.floor(selected/size));
+      if(dx+dy===1) return move(selected,i);
+    }
+    selected=i===selected?null:i;
+    status.textContent=selected===null?hint:'Выберите соседнюю фишку';
+    draw();
+  }
+  grid.onpointerdown=e=>{
+    const i=cells.indexOf(e.target.closest('button'));
+    if(busy || i<0 || !e.isPrimary || e.button!==0) return;
+    drag={i,x:e.clientX,y:e.clientY};
+    grid.setPointerCapture(e.pointerId);
+  };
+  grid.onpointercancel=()=>{drag=null};
+  grid.onpointerup=e=>{
+    if(!drag || !e.isPrimary) return;
+    const {i,x,y}=drag;
+    drag=null;
+    if(busy) return;
+    const dx=e.clientX-x,dy=e.clientY-y;
+    if(Math.max(Math.abs(dx),Math.abs(dy))<12) return choose(i);
+    const horizontal=Math.abs(dx)>Math.abs(dy);
+    const j=i+(horizontal?Math.sign(dx):size*Math.sign(dy));
+    if(j>=0 && j<count && (!horizontal || Math.abs(j%size-i%size)===1)) move(i,j);
+  };
+  reset.onclick=()=>{
+    if(busy || (score && !confirm('Начать новую игру и сбросить очки?'))) return;
+    score=0;
+    selected=null;
+    deal();
+    draw();
+    saveGame();
+    status.textContent=hint;
+  };
+  let savedGame;
+  try {savedGame=JSON.parse(localStorage.getItem(key));}catch{}
+  board=savedGame?.board;
+  if(Array.isArray(board) && board.length===count && board.every(i=>colors[i]) && !matches().size && playable()){
+    score=savedGame.score;
+  }else{
+    deal();
+    saveGame();
+  }
+  panel.open=matchMedia('(min-width:1040px)').matches;
+  status.textContent=hint;
+  draw();
+})();
+</script>
 </html>
