@@ -60,6 +60,7 @@ button:disabled{cursor:default;opacity:1}
 <header><nav><div class="brand"><span class="logo"></span>ППАТ</div>
 <select id="mode" aria-label="Режим тренировки">
 <option value="all">Все вопросы</option>
+<option value="ordered">Все вопросы по порядку базы</option>
 <option value="short">Тест на 75 вопросов</option>
 </select></nav></header>
 <main>
@@ -92,6 +93,7 @@ try {saved = JSON.parse(localStorage.getItem(key));} catch {}
 const sessions = saved?.sessions || {};
 mode.value = saved?.mode || 'all';
 let state, cursor, timer;
+const fullBank = () => mode.value==='all' || mode.value==='ordered';
 
 function shuffle(order){
   for(let i=order.length-1;i>0;i--){
@@ -101,8 +103,8 @@ function shuffle(order){
 }
 function fresh(){
   const order = bank.map((q,id)=>id);
-  shuffle(order);
-  const items = order.slice(0,mode.value==='all'?bank.length:75).map(id=>({
+  if(mode.value!=='ordered') shuffle(order);
+  const items = order.slice(0,fullBank()?bank.length:75).map(id=>({
     id, group:Math.floor(Math.random()*bank[id].groups.length),
     missed:[], picked:null, solved:false
   }));
@@ -122,6 +124,10 @@ function start(reset=false){
     }
     shuffle(remaining);
     session.items.push(...remaining);
+  }
+  if(mode.value==='ordered' && session.items.length<bank.length){
+    const existing = new Set(session.items.map(item=>item.id));
+    session.items.push(...fresh().items.filter(item=>!existing.has(item.id)));
   }
   state=session.review || session;
   save();
@@ -151,12 +157,12 @@ function render(position){
   get('resume').textContent=state.index===total?'К итогу':'К текущему';
   get('forward').textContent=cursor+1===total?'К итогу →':'Вперёд →';
   get('reset').hidden=!item;
-  get('reset').textContent=mode.value==='all'?'Начать заново':'Сгенерировать новый тест из 75 вопросов';
+  get('reset').textContent=fullBank()?'Начать заново':'Сгенерировать новый тест из 75 вопросов';
   get('answers').replaceChildren();
   feedback('','');
   submit.hidden=Boolean(item?.solved);
   submit.disabled=Boolean(item && item.picked===null);
-  submit.textContent=item?'Проверить ответ':mode.value==='all'?'Пройти ещё раз':'Создать новый тест из 75 вопросов';
+  submit.textContent=item?'Проверить ответ':fullBank()?'Пройти ещё раз':'Создать новый тест из 75 вопросов';
   window.scrollTo(0,0);
   if(!item){
     get('source').textContent=reviewing?'Повторение завершено':'Тренировка завершена';
@@ -220,7 +226,8 @@ get('retry').onclick=()=>{
   const items=state.items.filter(item=>item.missed.length).map(({id,group})=>({
     id,group,missed:[],picked:null,solved:false
   }));
-  shuffle(items);
+  if(mode.value==='ordered') items.sort((a,b)=>a.id-b.id);
+  else shuffle(items);
   sessions[mode.value].review={items,index:0};
   start();
 };
@@ -233,7 +240,10 @@ get('forward').onclick=()=>render(cursor+1);
 get('resume').onclick=()=>render(state.index);
 mode.onchange=()=>start();
 get('reset').onclick=()=>{
-  if(confirm('Сбросить результат этого режима и перемешать вопросы?')) start(true);
+  const prompt = mode.value==='ordered'
+    ? 'Сбросить результат и начать с первого вопроса базы?'
+    : 'Сбросить результат этого режима и перемешать вопросы?';
+  if(confirm(prompt)) start(true);
 };
 start();
 </script>
