@@ -152,6 +152,7 @@ function feedback(type,message){
   get('card').className=type;
   get('message').textContent=message;
 }
+let refreshWheel=()=>{};
 function render(position){
   clearTimeout(timer);
   cursor=position;
@@ -180,6 +181,7 @@ function render(position){
   submit.textContent=item?'Проверить ответ':fullBank()?'Пройти ещё раз':'Создать новый тест из 75 вопросов';
   window.scrollTo(0,0);
   if(!item){
+    refreshWheel();
     get('source').textContent=reviewing?'Повторение завершено':'Тренировка завершена';
     get('question').textContent='С первой попытки — '+first+' из '+total;
     get('message').textContent='Вопросов с ошибками — '+(total-first);
@@ -216,6 +218,7 @@ function render(position){
     };
     get('answers').append(button);
   });
+  refreshWheel();
   if(item.solved && item.id===88 && item.picked===2){
     feedback('right','Ключ обновлён. Правильный ответ — Б. Ранее вы выбрали В.');
   }else if(item.solved && item.id===151 && item.picked===1){
@@ -386,15 +389,15 @@ start();
 @media(min-width:1040px){
   body{--rail:clamp(245px,22vw,304px);--center:min(690px,calc(100% - 2 * var(--rail) - 80px))}
   main,nav{width:var(--center);margin-inline:auto}
-  #match,#chalkboard{
+  #rightPanel,#chalkboard{
     position:fixed;top:106px;width:var(--rail);max-height:calc(100dvh - 118px);overflow:auto;
     scrollbar-width:thin;margin:0;
   }
   #chalkboard{right:calc(50% + var(--center)/2 + 20px)}
-  #match{left:calc(50% + var(--center)/2 + 20px)}
+  #rightPanel{left:calc(50% + var(--center)/2 + 20px)}
 }
 @media(min-width:1040px) and (max-height:650px){
-  #chalkboard,#match{top:12px;max-height:calc(100dvh - 24px)}
+  #chalkboard,#rightPanel{top:12px;max-height:calc(100dvh - 24px)}
 }
 </style>
 <details id="chalkboard">
@@ -531,6 +534,42 @@ start();
   redraw();
 })();
 </script>
+<style>
+#rightPanel{width:min(360px,92%);margin:0 auto 18px}
+#rightPanel #match{width:100%;margin:0}
+#roulette{padding:14px;background:#122f40;color:white;border:1px solid #28485a;border-radius:20px;box-shadow:0 10px 24px #102e401a;margin-bottom:14px}
+#roulette h2{font-size:18px;margin:0 0 8px;line-height:1.35}
+#spinBox{display:flex;align-items:center;gap:12px}
+#dial{position:relative;width:51%;flex:none;aspect-ratio:1;border:4px solid #416075;border-radius:50%;box-shadow:0 0 0 2px #081e2d,0 3px 8px #081e2d80}
+#dial::before{content:'';position:absolute;z-index:2;left:50%;transform:translateX(-50%);top:-8px;border-top:16px solid #fff;border-inline:8px solid transparent;filter:drop-shadow(0 2px 2px #06141c88)}
+#dial::after{content:'';position:absolute;inset:40%;border-radius:50%;background:#122f40;box-shadow:0 0 0 3px #f4fcff,0 2px 6px #0006}
+#wheel{position:absolute;inset:0;border-radius:50%}
+#wheel span{position:absolute;transform:translate(-50%,-50%);font-size:19px;color:#0b2838;font-weight:800}
+#spinActions{flex:1;min-width:0;text-align:center}
+#spinResult{font-size:15px;line-height:1.3;min-height:40px;display:grid;place-items:center;margin-bottom:8px;color:#e3f3fa}
+#spin{border:0;border-radius:10px;font-weight:700;font-size:15px;padding:11px 3px;width:100%;background:#70edbe;color:#0e3340}
+#spin:disabled{background:#35556a;color:#c0d3de}
+#spin:enabled:hover{background:#a2f6d7}
+@media(min-width:1040px){
+  #rightPanel{width:var(--rail);margin:0}
+}
+@media(max-width:1039px){
+  #roulette{max-width:360px;width:92%;margin:0 auto 18px}
+  #spinBox{gap:20px}
+  #dial{max-width:144px}
+}
+</style>
+<aside id="rightPanel">
+<section id="roulette" aria-label="Рулетка ответов">
+  <h2>Рулетка ответов</h2>
+  <div id="spinBox">
+    <div id="dial" aria-hidden="true"><div id="wheel"></div></div>
+    <div id="spinActions">
+      <div id="spinResult" role="status"></div>
+      <button id="spin">Крутить</button>
+    </div>
+  </div>
+</section>
 <details id="match">
   <summary>Три в ряд <span id="points">0 очков</span></summary>
   <div id="tiles" role="group" aria-label="Игровое поле 6 на 6"></div>
@@ -713,6 +752,82 @@ start();
   panel.open=matchMedia('(min-width:1040px)').matches;
   status.textContent=hint;
   draw();
+})();
+</script>
+</aside>
+<script>
+(()=>{
+  const panel=get('rightPanel');
+  const roulette=get('roulette');
+  const wheel=get('wheel');
+  const spin=get('spin');
+  const result=get('spinResult');
+  const desktop=matchMedia('(min-width:1040px)');
+  const palette=['#68e9be','#ffcc67','#8acaff','#ff93ab','#c7a6ff'];
+  let options=[],angle=0,animation=null;
+  function placeWheel(){
+    if(desktop.matches) panel.prepend(roulette);
+    else document.querySelector('main').after(roulette);
+  }
+  desktop.addEventListener('change',placeWheel);
+  placeWheel();
+
+  function cancel(){
+    animation?.cancel();
+    animation=null;
+    spin.disabled=false;
+  }
+  function update(){
+    cancel();
+    const item=state.items[cursor];
+    roulette.hidden=!item || item.solved;
+    if(roulette.hidden) return;
+    options=Array.from(get('answers').children).filter(button=>!button.disabled);
+    const step=360/options.length;
+    const stops=[];
+    wheel.replaceChildren();
+    angle=0;
+    wheel.style.transform='rotate(0deg)';
+    options.forEach((button,i)=>{
+      stops.push(palette[i]+' '+i*step+'deg '+((i+1)*step-1)+'deg','#122f40 '+(i+1)*step+'deg');
+      const label=document.createElement('span');
+      label.textContent=button.firstChild.textContent;
+      const radians=i*step*Math.PI/180;
+      label.style.left=(50+34*Math.sin(radians))+'%';
+      label.style.top=(50-34*Math.cos(radians))+'%';
+      wheel.append(label);
+    });
+    wheel.style.background='conic-gradient(from '+(-step/2)+'deg,'+stops.join(',')+')';
+    result.textContent=options.length===1?'Остался один вариант':'Испытай удачу';
+  }
+  spin.onclick=async()=>{
+    if(animation || !options.length) return;
+    const index=Math.floor(Math.random()*options.length);
+    const target=360-index*360/options.length;
+    const finish=angle+1080+(target-angle+360)%360;
+    spin.disabled=true;
+    submit.disabled=true;
+    result.textContent='Выбираем…';
+    animation=wheel.animate([
+      {transform:'rotate('+angle+'deg)'},{transform:'rotate('+finish+'deg)'}
+    ],{duration:matchMedia('(prefers-reduced-motion: reduce)').matches?100:1800,easing:'cubic-bezier(.15,.55,.18,1)'});
+    try {await animation.finished;} catch {return;}
+    angle=target%360;
+    wheel.style.transform='rotate('+angle+'deg)';
+    for(const label of wheel.children) label.style.transform='translate(-50%,-50%) rotate('+(-angle)+'deg)';
+    animation=null;
+    spin.disabled=false;
+    const chosen=options[index];
+    chosen.click();
+    result.textContent='Выпало: '+chosen.firstChild.textContent;
+    if(!desktop.matches) submit.scrollIntoView({block:'center',behavior:'smooth'});
+  };
+  get('answers').addEventListener('click',()=>{
+    cancel();
+    result.textContent='Испытай удачу';
+  });
+  refreshWheel=update;
+  update();
 })();
 </script>
 </html>
