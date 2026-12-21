@@ -389,17 +389,64 @@ start();
 @media(min-width:1040px){
   body{--rail:clamp(245px,22vw,304px);--center:min(690px,calc(100% - 2 * var(--rail) - 80px))}
   main,nav{width:var(--center);margin-inline:auto}
-  #rightPanel,#chalkboard{
+  #rightPanel,#leftPanel{
     position:fixed;top:106px;width:var(--rail);max-height:calc(100dvh - 118px);overflow:auto;
     scrollbar-width:thin;margin:0;
   }
-  #chalkboard{right:calc(50% + var(--center)/2 + 20px)}
+  #leftPanel{right:calc(50% + var(--center)/2 + 20px)}
   #rightPanel{left:calc(50% + var(--center)/2 + 20px)}
 }
 @media(min-width:1040px) and (max-height:650px){
-  #chalkboard,#rightPanel{top:12px;max-height:calc(100dvh - 24px)}
+  #leftPanel,#rightPanel{top:12px;max-height:calc(100dvh - 24px)}
 }
 </style>
+<style>
+#leftPanel{width:min(360px,92%);margin:0 auto 18px}
+#leftPanel #chalkboard{width:100%;margin:0}
+#sudoku{background:#122f40;color:#fff;border-radius:20px;padding:13px;margin-bottom:14px}
+#sudoku summary{display:flex;align-items:center;font-size:18px;font-weight:650;cursor:pointer;list-style:none;padding:2px}
+#sudoku summary::-webkit-details-marker{display:none}
+#sudoku summary::after{content:'';width:8px;height:8px;border-right:2px solid #adc7d3;border-bottom:2px solid #adc7d3;transform:rotate(45deg);margin:0 6px 4px 12px}
+#sudoku[open] summary::after{transform:rotate(225deg);margin-top:7px}
+#sCount{color:#82efca;margin-left:auto;font-size:13px}
+#sGrid,#sKeys{display:grid;grid-template-columns:repeat(9,minmax(0,1fr))}
+#sGrid{margin:12px 0;background:#f7fbff;border-radius:8px;overflow:hidden}
+#sudoku button{padding:0;border:0;touch-action:manipulation}
+#sGrid button{aspect-ratio:1;background:#f7fbff;color:#08765e;font-weight:600;line-height:1;font-size:16px;box-shadow:inset -1px -1px #cbd9df}
+#sGrid button:nth-child(3n):not(:nth-child(9n)){border-right:2px solid #385464}
+#sGrid button:nth-child(n+19):nth-child(-n+27),#sGrid button:nth-child(n+46):nth-child(-n+54){border-bottom:2px solid #385464}
+#sGrid .given{color:#173649;font-weight:750;background:#e8eff3}
+#sGrid .peer{background:#d6e9f2}
+#sGrid .same{background:#abe9d6}
+#sGrid .chosen{background:#78e2bd;box-shadow:inset 0 0 0 2px #078265}
+#sGrid .error{background:#ffd4d0;color:#a42221}
+#sGrid :focus-visible{outline-offset:-3px}
+#sKeys{gap:3px}
+#sKeys button,#sActions button{height:34px;background:#284d60;color:#f6fcff;border-radius:6px;font-weight:600}
+#sKeys button:hover,#sActions button:hover{background:#386677}
+#sActions{display:flex;gap:5px;margin-top:8px}
+#sActions button{flex:1;font-size:13px}
+#sActions #sCheck{background:#70edbe;color:#11343e;flex:1.35}
+#sStatus{font-size:13px;color:#d4e5e9;display:block;margin:10px 1px 0;line-height:1.35}
+@media(min-width:1040px){
+  #leftPanel{width:var(--rail);margin:0}
+}
+@media(max-width:1039px){
+  #sGrid button{font-size:18px}
+}
+</style>
+<aside id="leftPanel">
+<details id="sudoku">
+  <summary>Судоку <span id="sCount"></span></summary>
+  <div id="sGrid" role="group" aria-label="Судоку 9 на 9"></div>
+  <div id="sKeys" role="group" aria-label="Ввод цифры"></div>
+  <div id="sActions">
+    <button id="sErase">Стереть</button>
+    <button id="sCheck">Проверить</button>
+    <button id="sNew">Новая</button>
+  </div>
+  <span id="sStatus" role="status"></span>
+</details>
 <details id="chalkboard">
   <summary>Меловая доска</summary>
   <div id="chalkTools" role="group" aria-label="Инструменты доски">
@@ -532,6 +579,159 @@ start();
   notes.oninput=save;
   panel.open=matchMedia('(min-width:1040px)').matches;
   redraw();
+})();
+</script>
+</aside>
+<script>
+(()=>{
+  const game=get('sudoku');
+  const board=get('chalkboard');
+  const grid=get('sGrid');
+  const status=get('sStatus');
+  const storage='ppat-sudoku-v1';
+  const indices=Array.from({length:81},(_,i)=>i);
+  const row=i=>Math.floor(i/9);
+  const col=i=>i%9;
+  const box=i=>Math.floor(row(i)/3)*3+Math.floor(col(i)/3);
+  const peers=indices.map(i=>indices.filter(j=>i!==j &&
+    (row(i)===row(j)||col(i)===col(j)||box(i)===box(j))));
+  function solutionCount(values){
+    let target=-1, candidates=0, minimum=10;
+    for(const i of indices){
+      if(values[i]) continue;
+      let mask=1022;
+      for(const j of peers[i]) mask&=~(1<<values[j]);
+      if(!mask) return 0;
+      let count=0;
+      for(let bits=mask;bits;bits&=bits-1) count++;
+      if(count<minimum){
+        minimum=count;
+        target=i;
+        candidates=mask;
+        if(count===1) break;
+      }
+    }
+    if(target===-1) return 1;
+    let total=0;
+    for(let d=1;d<=9 && total<2;d++){
+      if(!(candidates & (1<<d))) continue;
+      values[target]=d;
+      total+=solutionCount(values);
+      values[target]=0;
+    }
+    return total;
+  }
+  function shuffled(list){
+    const copy=list.slice();
+    shuffle(copy);
+    return copy;
+  }
+  function axis(){
+    return shuffled([0,1,2]).flatMap(band=>shuffled([0,1,2]).map(k=>3*band+k));
+  }
+  function generate(){
+    const digits=shuffled([1,2,3,4,5,6,7,8,9]);
+    const rows=axis(),cols=axis();
+    const solution=rows.flatMap(r=>cols.map(c=>digits[(3*r+Math.floor(r/3)+c)%9]));
+    const clues=solution.slice();
+    let removed=0;
+    for(const i of shuffled(indices)){
+      clues[i]=0;
+      if(solutionCount(clues)!==1) clues[i]=solution[i];
+      else if(++removed===45) break;
+    }
+    return {solution,clues,values:clues.slice()};
+  }
+  let puzzle;
+  try {puzzle=JSON.parse(localStorage.getItem(storage));}catch{}
+  if(!puzzle || !['values','solution','clues'].every(k=>puzzle[k]?.length===81)) puzzle=generate();
+  let selected=puzzle.clues.indexOf(0);
+  let checked=false;
+  function persist(){
+    try{localStorage.setItem(storage,JSON.stringify(puzzle));}
+    catch{status.textContent='Не удалось сохранить партию.';}
+  }
+  const cells=indices.map(i=>{
+    const button=document.createElement('button');
+    button.onclick=()=>select(i);
+    grid.append(button);
+    return button;
+  });
+  function select(i){
+    selected=i;
+    draw();
+  }
+  function draw(){
+    const {solution,clues,values}=puzzle;
+    const empty=values.filter(v=>!v).length;
+    const wrong=indices.filter(i=>values[i] && values[i]!==solution[i]);
+    get('sCount').textContent=empty?'Осталось: '+empty:wrong.length?'Заполнено':'Решено!';
+    cells.forEach((cell,i)=>{
+      const digit=values[i];
+      cell.textContent=digit||'';
+      cell.classList.toggle('given',!!clues[i]);
+      cell.classList.toggle('peer',peers[selected].includes(i));
+      cell.classList.toggle('same',!!digit && digit===values[selected]);
+      cell.classList.toggle('chosen',i===selected);
+      cell.classList.toggle('error',checked && wrong.includes(i));
+      cell.tabIndex=i===selected?0:-1;
+      cell.setAttribute('aria-pressed',String(i===selected));
+      cell.setAttribute('aria-label','Строка '+(row(i)+1)+', столбец '+(col(i)+1)+', '+(digit||'пусто')+(clues[i]?', задано':''));
+    });
+    if(!empty && !wrong.length) status.textContent='Судоку решено без ошибок!';
+    else if(checked) status.textContent=wrong.length?'Ошибок: '+wrong.length+'. Они выделены красным.':'Пока всё верно!';
+    else if(!empty) status.textContent='Есть ошибки. Нажмите «Проверить».';
+    else status.textContent=clues[selected]?'Заданная цифра. Выберите другую клетку.':'Выберите клетку и нажмите цифру.';
+  }
+  function enter(digit){
+    if(puzzle.clues[selected]) return;
+    puzzle.values[selected]=digit;
+    checked=false;
+    draw();
+    persist();
+  }
+  for(let n=1;n<=9;n++){
+    const button=document.createElement('button');
+    button.textContent=n;
+    button.onclick=()=>{enter(n);cells[selected].focus({preventScroll:true});};
+    get('sKeys').append(button);
+  }
+  grid.onkeydown=e=>{
+    if(e.ctrlKey||e.altKey||e.metaKey) return;
+    const offsets={ArrowDown:9,ArrowUp:-9,ArrowRight:1,ArrowLeft:-1};
+    if(/^[0-9]$/.test(e.key)) enter(Number(e.key));
+    else if(e.key==='Delete'||e.key==='Backspace') enter(0);
+    else if(Object.hasOwn(offsets,e.key)){
+      const step=offsets[e.key], next=selected+step;
+      if(cells[next] && (Math.abs(step)===9 || row(next)===row(selected))){
+        select(next);
+        cells[next].focus();
+      }
+    }else return;
+    e.preventDefault();
+  };
+  get('sErase').onclick=()=>enter(0);
+  get('sCheck').onclick=()=>{checked=true;draw();};
+  get('sNew').onclick=()=>{
+    if(puzzle.values.some((v,i)=>v && !puzzle.clues[i]) && !confirm('Начать новое судоку? Текущая партия будет заменена.')) return;
+    puzzle=generate();
+    checked=false;
+    select(puzzle.clues.indexOf(0));
+    persist();
+  };
+  const wide=matchMedia('(min-width:1040px)');
+  game.open=wide.matches;
+  board.open=false;
+  for(const [active,other] of [[game,board],[board,game]]){
+    active.ontoggle=()=>{
+      if(active.open && wide.matches){
+        other.open=false;
+        get('leftPanel').scrollTop=0;
+      }
+    };
+  }
+  draw();
+  persist();
 })();
 </script>
 <style>
