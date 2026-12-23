@@ -1,6 +1,8 @@
 <!doctype html>
 <html lang="ru">
 <meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#122f40">
 <title>ТЭА · Техническая эксплуатация автомобилей</title>
@@ -57,6 +59,12 @@ button:disabled{cursor:default;opacity:1}
 #source{display:block}
 #card{padding-bottom:18px}
 </style>
+
+<main id="tea-access" style="padding:80px 0;text-align:center">
+  <h1>Тренажёр ТЭА</h1>
+  <p id="tea-access-status">Для доступа откройте полную ссылку, полученную от владельца.</p>
+</main>
+<template id="tea-content">
 <header><nav><div class="brand"><span class="logo"></span>ТЭА</div>
 <select id="mode" aria-label="Режим тренировки">
 <option value="all">Все вопросы (341)</option>
@@ -1010,6 +1018,38 @@ start();
   });
   refreshWheel=update;
   update();
+})();
+</script>
+
+</template>
+<script>
+(async()=>{
+  // The fragment is a share link, not server-side authentication. Never store the raw key in the repository.
+  const key=location.hash.slice(1);
+  const template=document.getElementById('tea-content');
+  const message=document.getElementById('tea-access-status');
+  addEventListener('hashchange',()=>location.reload());
+  if(!/^[A-Za-z0-9_-]{32}$/.test(key)) return;
+  try {
+    const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key));
+    const digest=Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
+    if(digest!=='9860201fd485310876030d26791bdb44e83f65ca797c4fc08d26ed7e5c6c22cb') return;
+  } catch {
+    message.textContent='Не удалось проверить ссылку. Откройте её в современном браузере.';
+    return;
+  }
+  const fragment=template.content.cloneNode(true);
+  const scripts=Array.from(fragment.querySelectorAll('script'));
+  for(const script of scripts) script.remove();
+  document.getElementById('tea-access').remove();
+  template.remove();
+  document.body.append(fragment);
+  for(const oldScript of scripts){
+    const script=document.createElement('script');
+    for(const attr of oldScript.attributes) script.setAttribute(attr.name,attr.value);
+    script.textContent=oldScript.textContent;
+    document.body.append(script);
+  }
 })();
 </script>
 </html>
